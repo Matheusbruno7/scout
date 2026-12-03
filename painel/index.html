@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scout · Série B com perfil de Série A</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11,11,11,0.10);
+  --series-1: #257de0;
+  --series-1-soft: #cce3fd;
+  --muted-mark: #c2c2c2;
+  --good-text: #006c10;
+  --warn: #f2a600;
+  --wash: rgba(37,125,224,0.08);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255,255,255,0.10);
+    --series-1: #338ced;
+    --series-1-soft: #1757ac;
+    --muted-mark: #555555;
+    --good-text: #53c556;
+    --warn: #d28e05;
+    --wash: rgba(51,140,237,0.14);
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body.viz-root {
+  background: var(--page); color: var(--text-primary);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.wrap { max-width: 1200px; margin: 0 auto; padding: 24px 20px 64px; }
+header h1 { font-size: 22px; margin: 0 0 4px; font-weight: 650; }
+header p { margin: 0; color: var(--text-secondary); }
+.card {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
+  padding: 18px 20px; margin-top: 16px;
+}
+.card h2 { font-size: 15px; margin: 0 0 2px; font-weight: 650; }
+.card .sub { color: var(--text-secondary); margin: 0 0 12px; font-size: 13px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 16px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.tile .lbl { color: var(--text-secondary); font-size: 12.5px; }
+.tile .num { font-size: 26px; font-weight: 650; margin-top: 2px; }
+.tile .det { color: var(--text-secondary); font-size: 12px; }
+
+.filtros { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; margin-top: 16px;
+  background: var(--page); padding: 10px 0; }
+@media (min-width: 900px) { .filtros { position: sticky; top: 0; z-index: 5; } }
+.filtros label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-secondary); }
+select, input[type=search], input[type=number] {
+  font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; min-width: 110px;
+}
+input[type=search] { min-width: 200px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: inherit; font-size: 13px; border: 1px solid var(--border); background: var(--surface-1);
+  color: var(--text-primary); border-radius: 999px; padding: 5px 11px; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--series-1); border-color: var(--series-1); color: #fff; }
+.check { flex-direction: row !important; align-items: center; gap: 6px !important; font-size: 13px !important;
+  color: var(--text-primary) !important; padding-bottom: 6px; }
+
+svg text { fill: var(--text-secondary); font-size: 11.5px; font-family: inherit; }
+.grid-line { stroke: var(--grid); stroke-width: 1; }
+.axis-line { stroke: var(--axis); stroke-width: 1; }
+.ref-line { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 4 4; }
+.dot { stroke: var(--surface-1); stroke-width: 2; cursor: pointer; }
+.dot:hover, .dot.sel { stroke: var(--text-primary); }
+
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { font-size: 12px; color: var(--text-secondary); font-weight: 600; cursor: pointer; user-select: none; }
+th.num, td.num { text-align: right; }
+th[aria-sort="descending"]::after { content: " ↓"; }
+th[aria-sort="ascending"]::after { content: " ↑"; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--wash); }
+.tabela-scroll { overflow-x: auto; }
+.nome { font-weight: 600; }
+.clube { color: var(--text-secondary); font-size: 12.5px; }
+.tag { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); }
+.tag.ok { color: var(--good-text); border-color: currentColor; }
+.mais { margin-top: 10px; font: inherit; background: none; border: 1px solid var(--border); color: var(--text-primary);
+  border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+
+#tooltip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12.5px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.12); display: none; z-index: 20; max-width: 280px; }
+#tooltip b { font-weight: 650; }
+#tooltip .t2 { color: var(--text-secondary); }
+
+dialog { border: 1px solid var(--border); border-radius: 14px; padding: 0; width: min(640px, 94vw);
+  background: var(--surface-1); color: var(--text-primary); }
+dialog::backdrop { background: rgba(0,0,0,0.35); }
+.ficha { padding: 20px 22px; }
+.ficha h3 { margin: 0; font-size: 20px; }
+.ficha .meta { color: var(--text-secondary); margin-top: 2px; }
+.ficha .hero { display: flex; gap: 24px; flex-wrap: wrap; margin: 16px 0 6px; }
+.ficha .hero div .num { font-size: 30px; font-weight: 650; }
+.ficha .hero div .lbl { color: var(--text-secondary); font-size: 12.5px; }
+.fechar { float: right; font: inherit; font-size: 20px; background: none; border: none; color: var(--text-secondary); cursor: pointer; }
+.links a { color: var(--series-1); margin-right: 14px; font-size: 13px; }
+.nota { color: var(--text-secondary); font-size: 12.5px; }
+footer { color: var(--text-secondary); font-size: 12.5px; margin-top: 24px; }
+footer p { margin: 6px 0; }
+.vazio { padding: 40px 0; text-align: center; color: var(--text-secondary); }
+</style>
+</head>
+<body class="viz-root">
+<div class="wrap">
+  <header>
+    <h1>Série B com perfil de Série A</h1>
+    <p id="cabecalho">Carregando…</p>
+  </header>
+
+  <div class="tiles" id="tiles"></div>
+
+  <div class="filtros" role="group" aria-label="Filtros">
+    <label>Temporada <select id="f-temp"></select></label>
+    <label>Posição <span class="chips" id="f-pos"></span></label>
+    <label>Idade até <input type="number" id="f-idade" min="15" max="45" placeholder="qualquer"></label>
+    <label>Valor até
+      <select id="f-valor">
+        <option value="">qualquer</option><option value="0.5">€ 0,5 mi</option>
+        <option value="1">€ 1 mi</option><option value="2">€ 2 mi</option><option value="5">€ 5 mi</option>
+      </select>
+    </label>
+    <label>Confiança
+      <select id="f-conf"><option value="">todas</option><option value="média">média ou alta</option><option value="alta">só alta</option></select>
+    </label>
+    <label>Buscar <input type="search" id="f-busca" placeholder="jogador ou clube"></label>
+    <label class="check"><input type="checkbox" id="f-perfil"> Só com perfil de Série A</label>
+  </div>
+
+  <section class="card">
+    <h2>Desempenho projetado na Série A × valor de mercado</h2>
+    <p class="sub">Cada ponto é um jogador da Série B. Quanto mais alto, melhor renderia na A; quanto mais à esquerda, mais barato.
+      Azul = projeta desempenho de titular mediano da A ou melhor. Clique num ponto para ver a ficha.</p>
+    <div id="dispersao"></div>
+    <p class="nota" id="nota-dispersao"></p>
+  </section>
+
+  <section class="card">
+    <h2>Ranking</h2>
+    <p class="sub" id="sub-tabela"></p>
+    <div class="tabela-scroll"><table id="tabela"><thead></thead><tbody></tbody></table></div>
+    <button class="mais" id="mais" hidden>Mostrar mais</button>
+  </section>
+
+  <section class="card">
+    <h2>Fator de liga: quanto a produção na B vale na A</h2>
+    <p class="sub">Calculado com jogadores que subiram da B para a A e caíram da A para a B de um ano para o outro.
+      1,00 = rende igual; 0,80 = rende 80% do que rendia na B. O traço é a margem de incerteza (80%).</p>
+    <div id="fatores"></div>
+  </section>
+
+  <footer>
+    <p><b>Como ler o “% vs titulares A”:</b> o desempenho do jogador é convertido para o nível da Série A (fator de liga)
+      e comparado com os titulares da A (1.500+ minutos) da mesma posição e temporada. 50 = titular mediano.</p>
+    <p><b>Custo-benefício:</b> % vs titulares ÷ raiz(valor em milhões de € + 0,1), com +15% se o contrato acaba em até 12 meses.</p>
+    <p><b>Limitação:</b> fontes abertas (ESPN e Transfermarkt) não têm passes, desarmes nem xG. Zagueiros, volantes e goleiros
+      são avaliados principalmente pelo impacto no saldo de gols do time, que é mais ruidoso. Use como triagem, não como veredito.</p>
+  </footer>
+</div>
+
+<div id="tooltip" role="status"></div>
+<dialog id="ficha"><div class="ficha" id="ficha-corpo"></div></dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+const fmt1 = v => v == null ? "–" : v.toLocaleString("pt-BR", {maximumFractionDigits: 1});
+const fmt2 = v => v == null ? "–" : v.toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const fmtInt = v => v == null ? "–" : Math.round(v).toLocaleString("pt-BR");
+const valorTxt = v => v == null ? "sem valor" : (v < 1 ? `€ ${Math.round(v * 1000)} mil` : `€ ${fmt2(v)} mi`);
+const dataBR = s => s ? s.split("-").reverse().join("/") : "–";
+const SVGNS = "http://www.w3.org/2000/svg";
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function h(tag, props = {}, ...filhos) {
+  const e = document.createElement(tag);
+  Object.assign(e, props);
+  for (const f of filhos) if (f != null) e.append(f);
+  return e;
+}
+
+let DADOS, linhasFiltradas = [], ordem = {col: "cb", desc: true}, limite = 50, grupoSel = "";
+
+// ---------------- tooltip ----------------
+const tip = $("#tooltip");
+function mostrarTip(ev, nodes) {
+  tip.replaceChildren(...nodes);
+  tip.style.display = "block";
+  const x = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8);
+  const y = Math.min(ev.clientY + 14, innerHeight - tip.offsetHeight - 8);
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+const esconderTip = () => tip.style.display = "none";
+function linhasTip(j) {
+  return [h("b", {textContent: j.nome}), h("div", {className: "t2", textContent: `${j.clube} · ${DADOS.grupos[j.grupo] || ""}`}),
+    h("div", {textContent: `% vs titulares A: ${fmtInt(j.pct)} (faixa ${fmtInt(j.p10)}–${fmtInt(j.p90)})`}),
+    h("div", {textContent: `Valor: ${valorTxt(j.valor)} · ${fmtInt(j.minutos)} min`})];
+}
+
+// ---------------- carregamento ----------------
+async function carregar() {
+  for (const url of ["resultados/dados.json", "../resultados/dados.json"]) {
+    try {
+      const r = await fetch(url, {cache: "no-cache"});
+      if (r.ok) return r.json();
+    } catch (e) {}
+  }
+  throw new Error("dados.json não encontrado");
+}
+
+carregar().then(d => {
+  DADOS = d;
+  const temps = Object.keys(d.temporadas).sort().reverse();
+  if (!temps.length) { $("#cabecalho").textContent = "O robô ainda não gerou o ranking. Volte depois da primeira execução."; return; }
+  $("#f-temp").replaceChildren(...temps.map(t => h("option", {value: t, textContent: t})));
+  const chips = [["", "Todas"], ...Object.entries(d.grupos)];
+  $("#f-pos").replaceChildren(...chips.map(([k, nome]) => {
+    const b = h("button", {className: "chip", type: "button", textContent: k ? nome.split(" /")[0] : nome});
+    b.setAttribute("aria-pressed", k === grupoSel);
+    b.onclick = () => { grupoSel = k; document.querySelectorAll(".chip").forEach(c => c.setAttribute("aria-pressed", c === b)); atualizar(); };
+    return b;
+  }));
+  const quando = new Date(d.atualizado);
+  $("#cabecalho").textContent = `Atualizado em ${quando.toLocaleDateString("pt-BR")} às ${quando.toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}` +
+    ` · ${fmtInt(d.resumo.partidas)} partidas analisadas (${d.resumo.temporadas}) · mínimo de ${d.min_minutos} minutos`;
+  for (const id of ["#f-temp", "#f-idade", "#f-valor", "#f-conf", "#f-perfil"]) $(id).addEventListener("change", () => { limite = 50; atualizar(); });
+  $("#f-busca").addEventListener("input", () => { limite = 50; atualizar(); });
+  $("#mais").onclick = () => { limite += 50; desenharTabela(); };
+  desenharFatores();
+  atualizar();
+}).catch(e => { $("#cabecalho").textContent = "Não foi possível carregar os dados (" + e.message + ")."; });
+
+function filtrar() {
+  const lista = DADOS.temporadas[$("#f-temp").value] || [];
+  const idade = parseFloat($("#f-idade").value), valor = parseFloat($("#f-valor").value);
+  const conf = $("#f-conf").value, perfil = $("#f-perfil").checked;
+  const busca = $("#f-busca").value.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  return lista.filter(j =>
+    (!grupoSel || j.grupo === grupoSel) &&
+    (isNaN(idade) || (j.idade != null && j.idade <= idade)) &&
+    (isNaN(valor) || (j.valor != null && j.valor <= valor)) &&
+    (!conf || (conf === "alta" ? j.conf === "alta" : j.conf !== "baixa")) &&
+    (!perfil || j.perfilA) &&
+    (!busca || `${j.nome} ${j.clube}`.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(busca)));
+}
+
+function atualizar() {
+  linhasFiltradas = filtrar();
+  desenharTiles();
+  desenharDispersao();
+  desenharTabela();
+}
+
+// ---------------- números do topo ----------------
+function desenharTiles() {
+  const L = linhasFiltradas, perfil = L.filter(j => j.perfilA);
+  const baratos = perfil.filter(j => j.valor != null && j.valor <= 1);
+  const melhor = perfil.filter(j => j.cb != null).sort((a, b) => b.cb - a.cb)[0];
+  const tile = (lbl, num, det) => h("div", {className: "tile"}, h("div", {className: "lbl", textContent: lbl}),
+    h("div", {className: "num", textContent: num}), h("div", {className: "det", textContent: det}));
+  $("#tiles").replaceChildren(
+    tile("Jogadores avaliados", fmtInt(L.length), `Série B ${$("#f-temp").value}, com os filtros atuais`),
+    tile("Com perfil de Série A", fmtInt(perfil.length), L.length ? `${Math.round(perfil.length / L.length * 100)}% dos avaliados` : ""),
+    tile("Perfil A custando até € 1 mi", fmtInt(baratos.length), "valor de mercado no Transfermarkt"),
+    tile("Melhor custo-benefício", melhor ? melhor.nome : "–", melhor ? `${melhor.clube} · ${valorTxt(melhor.valor)}` : ""));
+}
+
+// ---------------- dispersão ----------------
+function desenharDispersao() {
+  const caixa = $("#dispersao");
+  const com = linhasFiltradas.filter(j => j.valor != null && j.pct != null);
+  const sem = linhasFiltradas.length - com.length;
+  $("#nota-dispersao").textContent = sem ? `${sem} jogador(es) sem valor de mercado não aparecem no gráfico, só na tabela.` : "";
+  if (!com.length) { caixa.replaceChildren(h("div", {className: "vazio", textContent: "Nenhum jogador com esses filtros."})); return; }
+  const W = Math.max(caixa.clientWidth, 320), H = 360, m = {t: 12, r: 16, b: 40, l: 44};
+  const svg = el("svg", {width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": "Gráfico de dispersão: valor de mercado no eixo horizontal, percentil projetado no vertical"});
+  const vals = com.map(j => Math.max(j.valor, 0.025));
+  const xmin = Math.log10(Math.min(...vals) * 0.8), xmax = Math.log10(Math.max(...vals) * 1.25);
+  const X = v => m.l + (Math.log10(Math.max(v, 0.025)) - xmin) / (xmax - xmin || 1) * (W - m.l - m.r);
+  const Y = p => m.t + (1 - p / 100) * (H - m.t - m.b);
+  for (const p of [0, 25, 50, 75, 100]) {
+    el("line", {x1: m.l, x2: W - m.r, y1: Y(p), y2: Y(p), class: p === 0 ? "axis-line" : "grid-line"}, svg);
+    el("text", {x: m.l - 8, y: Y(p) + 4, "text-anchor": "end"}, svg).textContent = p;
+  }
+  const ticks = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20].filter(t => Math.log10(t) >= xmin && Math.log10(t) <= xmax);
+  for (const t of ticks) el("text", {x: X(t), y: H - m.b + 16, "text-anchor": "middle"}, svg).textContent = t < 1 ? `${t * 1000} mil` : `${t} mi`;
+  el("text", {x: (W + m.l) / 2, y: H - 6, "text-anchor": "middle"}, svg).textContent = "Valor de mercado (€, escala logarítmica)";
+  el("text", {x: 12, y: (H - m.b) / 2, transform: `rotate(-90 12 ${(H - m.b) / 2})`, "text-anchor": "middle"}, svg).textContent = "% vs titulares da A";
+  el("line", {x1: m.l, x2: W - m.r, y1: Y(50), y2: Y(50), class: "ref-line"}, svg);
+  el("text", {x: W - m.r, y: Y(50) - 6, "text-anchor": "end"}, svg).textContent = "titular mediano da Série A";
+  // pontos sem perfil primeiro (ficam por baixo)
+  for (const j of [...com].sort((a, b) => a.perfilA - b.perfilA)) {
+    const c = el("circle", {cx: X(j.valor), cy: Y(j.pct), r: 5.5, class: "dot",
+      fill: j.perfilA ? "var(--series-1)" : "var(--muted-mark)", tabindex: 0,
+      "aria-label": `${j.nome}, ${j.clube}: ${fmtInt(j.pct)}, ${valorTxt(j.valor)}`}, svg);
+    c.addEventListener("mousemove", ev => mostrarTip(ev, linhasTip(j)));
+    c.addEventListener("mouseleave", esconderTip);
+    c.addEventListener("click", () => abrirFicha(j));
+    c.addEventListener("keydown", ev => { if (ev.key === "Enter") abrirFicha(j); });
+  }
+  caixa.replaceChildren(svg);
+}
+
+// ---------------- tabela ----------------
+const COLS = [
+  {k: "nome", t: "Jogador"}, {k: "grupo", t: "Posição"}, {k: "idade", t: "Idade", num: 1},
+  {k: "minutos", t: "Min", num: 1}, {k: "pct", t: "% vs titulares A", num: 1},
+  {k: "valor", t: "Valor", num: 1}, {k: "contrato", t: "Contrato até"},
+  {k: "cb", t: "Custo-benefício", num: 1}, {k: "conf", t: "Confiança"}];
+
+function faixaSvg(j) {
+  const w = 110, hgt = 16, s = el("svg", {width: w, height: hgt, "aria-hidden": "true"});
+  const X = p => 4 + p / 100 * (w - 8);
+  el("line", {x1: X(0), x2: X(100), y1: 8, y2: 8, class: "grid-line"}, s);
+  el("line", {x1: X(50), x2: X(50), y1: 2, y2: 14, class: "axis-line"}, s);
+  if (j.p10 != null) el("line", {x1: X(j.p10), x2: X(j.p90), y1: 8, y2: 8, stroke: "var(--series-1-soft)", "stroke-width": 4, "stroke-linecap": "round"}, s);
+  if (j.pct != null) el("circle", {cx: X(j.pct), cy: 8, r: 4.5, fill: j.perfilA ? "var(--series-1)" : "var(--muted-mark)", stroke: "var(--surface-1)", "stroke-width": 2}, s);
+  return s;
+}
+
+function desenharTabela() {
+  const thead = $("#tabela thead"), tbody = $("#tabela tbody");
+  thead.replaceChildren(h("tr", {}, ...COLS.map(c => {
+    const th = h("th", {className: c.num ? "num" : "", textContent: c.t, scope: "col"});
+    if (ordem.col === c.k) th.setAttribute("aria-sort", ordem.desc ? "descending" : "ascending");
+    th.onclick = () => { ordem = {col: c.k, desc: ordem.col === c.k ? !ordem.desc : !!c.num}; desenharTabela(); };
+    return th;
+  })));
+  const L = [...linhasFiltradas].sort((a, b) => {
+    const va = a[ordem.col], vb = b[ordem.col];
+    if (va == null && vb == null) return (b.pct ?? -1) - (a.pct ?? -1);
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    const r = typeof va === "string" ? va.localeCompare(vb, "pt-BR") : va - vb;
+    return ordem.desc ? -r : r;
+  });
+  $("#sub-tabela").textContent = `${L.length} jogadores. Clique no título de uma coluna para ordenar e numa linha para abrir a ficha. ` +
+    "O traço mostra a faixa de incerteza; a marca vertical é o titular mediano da A.";
+  if (!L.length) { tbody.replaceChildren(h("tr", {}, h("td", {colSpan: COLS.length, className: "vazio", textContent: "Nenhum jogador com esses filtros."}))); $("#mais").hidden = true; return; }
+  tbody.replaceChildren(...L.slice(0, limite).map(j => {
+    const tr = h("tr", {tabIndex: 0},
+      h("td", {}, h("div", {className: "nome", textContent: j.nome}), h("div", {className: "clube", textContent: j.clube})),
+      h("td", {textContent: (DADOS.grupos[j.grupo] || j.grupo || "–").split(" /")[0]}),
+      h("td", {className: "num", textContent: fmtInt(j.idade)}),
+      h("td", {className: "num", textContent: fmtInt(j.minutos)}),
+      h("td", {className: "num"}, h("span", {textContent: fmtInt(j.pct) + " "}), faixaSvg(j)),
+      h("td", {className: "num", textContent: valorTxt(j.valor)}),
+      h("td", {}, h("span", {textContent: dataBR(j.contrato)}), j.acabando ? h("span", {className: "tag ok", textContent: " acabando"}) : null),
+      h("td", {className: "num", textContent: fmt1(j.cb)}),
+      h("td", {}, h("span", {className: "tag" + (j.conf === "alta" ? " ok" : ""), textContent: j.conf})));
+    tr.onclick = () => abrirFicha(j);
+    tr.onkeydown = ev => { if (ev.key === "Enter") abrirFicha(j); };
+    return tr;
+  }));
+  $("#mais").hidden = L.length <= limite;
+}
+
+// ---------------- ficha do jogador ----------------
+function abrirFicha(j) {
+  esconderTip();
+  const corpo = $("#ficha-corpo");
+  const fechar = h("button", {className: "fechar", textContent: "×", ariaLabel: "Fechar"});
+  fechar.onclick = () => $("#ficha").close();
+  const hero = (num, lbl) => h("div", {}, h("div", {className: "num", textContent: num}), h("div", {className: "lbl", textContent: lbl}));
+
+  // barras de percentil por métrica (projetadas para a Série A)
+  const mets = Object.keys(j.perc || {});
+  const W = 560, linha = 30, m = {l: 230, r: 50};
+  const svg = el("svg", {width: "100%", viewBox: `0 0 ${W} ${mets.length * linha + 24}`, role: "img",
+    "aria-label": "Percentil projetado na Série A por métrica"});
+  const X = p => m.l + p / 100 * (W - m.l - m.r);
+  for (const p of [0, 50, 100]) {
+    el("line", {x1: X(p), x2: X(p), y1: 0, y2: mets.length * linha, class: p === 50 ? "ref-line" : "grid-line"}, svg);
+    el("text", {x: X(p), y: mets.length * linha + 16, "text-anchor": "middle"}, svg).textContent = p;
+  }
+  mets.forEach((met, i) => {
+    const p = j.perc[met], y = i * linha + 7, info = DADOS.metricas[met];
+    el("text", {x: m.l - 10, y: y + 12, "text-anchor": "end"}, svg).textContent = info.nome;
+    if (p == null) { el("text", {x: X(0) + 4, y: y + 12}, svg).textContent = "sem dado"; return; }
+    const larg = Math.max(X(p) - X(0), 2);
+    const bar = el("path", {d: `M${X(0)},${y} h${larg - 4} q4,0 4,4 v8 q0,4 -4,4 h${-(larg - 4)} z`, fill: "var(--series-1)"}, svg);
+    el("text", {x: X(p) + 6, y: y + 12}, svg).textContent = Math.round(p);
+    const alvo = el("rect", {x: m.l - 220, y: y - 4, width: W - m.l + 220, height: linha, fill: "transparent"}, svg);
+    alvo.addEventListener("mousemove", ev => mostrarTip(ev, [h("b", {textContent: info.nome}),
+      h("div", {textContent: `Na Série B: ${fmt2(j.val[met])}${info.sentido < 0 ? " (menor é melhor)" : ""}`}),
+      h("div", {textContent: `Projetado na A: melhor que ${Math.round(p)}% dos jogadores da posição`})]));
+    alvo.addEventListener("mouseleave", esconderTip);
+  });
+
+  const links = h("div", {className: "links"});
+  if (j.tm) links.append(h("a", {href: `https://www.transfermarkt.com.br/-/profil/spieler/${j.tm}`, target: "_blank", rel: "noopener", textContent: "Transfermarkt ↗"}));
+  if (j.espn) links.append(h("a", {href: `https://www.espn.com.br/futebol/jogador/_/id/${j.espn}`, target: "_blank", rel: "noopener", textContent: "ESPN ↗"}));
+
+  corpo.replaceChildren(fechar,
+    h("h3", {textContent: j.nome}),
+    h("div", {className: "meta", textContent: [j.clube, j.posicao || DADOS.grupos[j.grupo], j.idade != null ? `${Math.round(j.idade)} anos` : null].filter(Boolean).join(" · ")}),
+    h("div", {className: "hero"},
+      hero(fmtInt(j.pct), `% vs titulares A (faixa ${fmtInt(j.p10)}–${fmtInt(j.p90)})`),
+      hero(valorTxt(j.valor), "valor de mercado"),
+      hero(fmt1(j.cb), "custo-benefício")),
+    h("p", {className: "nota", textContent: `${fmtInt(j.jogos)} jogos, ${fmtInt(j.minutos)} minutos, ${fmtInt(j.gols)} gols, ${fmtInt(j.assist)} assistências na Série B · ` +
+      `contrato até ${dataBR(j.contrato)}${j.acabando ? " (acabando)" : ""} · Elo do clube ${fmtInt(j.elo)} · confiança ${j.conf}`}),
+    h("h2", {textContent: "Percentil projetado na Série A, por métrica", style: "font-size:14px;margin:14px 0 6px"}),
+    svg, links);
+  $("#ficha").showModal();
+}
+$("#ficha").addEventListener("click", ev => { if (ev.target.id === "ficha") $("#ficha").close(); });
+
+// ---------------- fatores de liga ----------------
+function desenharFatores() {
+  const F = DADOS.fatores.filter(f => f.tipo === "razao");
+  const caixa = $("#fatores");
+  if (!F.length) return;
+  const W = 760, linha = 30, m = {l: 280, r: 150};
+  const max = Math.max(1.6, ...F.map(f => f.p90 || 0)) * 1.05;
+  const svg = el("svg", {width: "100%", viewBox: `0 0 ${W} ${F.length * linha + 26}`, role: "img", "aria-label": "Fatores de liga por métrica"});
+  const X = v => m.l + v / max * (W - m.l - m.r);
+  for (const v of [0, 0.5, 1, 1.5]) {
+    el("line", {x1: X(v), x2: X(v), y1: 0, y2: F.length * linha, class: v === 1 ? "ref-line" : "grid-line"}, svg);
+    el("text", {x: X(v), y: F.length * linha + 16, "text-anchor": "middle"}, svg).textContent = fmt2(v);
+  }
+  F.forEach((f, i) => {
+    const y = i * linha + linha / 2;
+    el("text", {x: m.l - 10, y: y + 4, "text-anchor": "end"}, svg).textContent = f.descricao;
+    el("line", {x1: X(f.p10), x2: X(f.p90), y1: y, y2: y, stroke: "var(--series-1-soft)", "stroke-width": 6, "stroke-linecap": "round"}, svg);
+    el("circle", {cx: X(f.fator), cy: y, r: 6, fill: "var(--series-1)", stroke: "var(--surface-1)", "stroke-width": 2}, svg);
+    el("text", {x: W - m.r + 10, y: y + 4}, svg).textContent = f.observacao ? "amostra pequena" : `${fmt2(f.fator)} (${f.n_subiram}↑ ${f.n_cairam}↓)`;
+    const alvo = el("rect", {x: 0, y: y - linha / 2, width: W, height: linha, fill: "transparent"}, svg);
+    alvo.addEventListener("mousemove", ev => mostrarTip(ev, [h("b", {textContent: f.descricao}),
+      h("div", {textContent: `Fator ${fmt2(f.fator)} · faixa ${fmt2(f.p10)}–${fmt2(f.p90)}`}),
+      h("div", {className: "t2", textContent: `${f.n_subiram} jogadores subiram e ${f.n_cairam} caíram`})]));
+    alvo.addEventListener("mouseleave", esconderTip);
+  });
+  const saldo = DADOS.fatores.find(f => f.tipo === "diferenca");
+  caixa.replaceChildren(svg);
+  if (saldo) caixa.append(h("p", {className: "nota", textContent:
+    `${saldo.descricao}: ${saldo.fator >= 0 ? "+" : ""}${fmt2(saldo.fator)} gol/90 ao passar da B para a A (faixa ${fmt2(saldo.p10)} a ${fmt2(saldo.p90)}).`}));
+}
+addEventListener("resize", () => { if (DADOS) desenharDispersao(); });
+</script>
+</body>
+</html>
