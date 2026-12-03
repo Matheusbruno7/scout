@@ -225,12 +225,39 @@ def coletar_detalhes(con, cli: Cliente, limite_segundos: float | None = None) ->
     return feitas
 
 
-def coletar_nascimento(con, cli: Cliente, espn_player_id: str) -> str | None:
+def completar_nascimentos(con, cli: Cliente, limite_segundos: float | None = None) -> int:
+    """Busca na ESPN a data de nascimento de quem tem minutos suficientes para o ranking
+    e ainda não tem idade conhecida (nem pelo Transfermarkt). Garante a coluna de idade
+    mesmo quando o Transfermarkt bloqueia o acesso."""
+    from config import MIN_MINUTOS
+    inicio = time.time()
+    pendentes = [r[0] for r in con.execute(
+        """SELECT j.espn_player_id FROM jogadores_espn j
+           WHERE j.nascimento IS NULL AND j.dob_consultado = 0
+             AND j.espn_player_id IN (
+                 SELECT a.espn_player_id FROM atuacoes a JOIN partidas p ON p.event_id = a.event_id
+                 GROUP BY a.espn_player_id, p.liga, p.temporada HAVING SUM(a.minutos) >= ?)""",
+        (MIN_MINUTOS,))]
+    print(f"  ESPN: {len(pendentes)} jogadores sem data de nascimento")
+    feitos = 0
+    for pid in pendentes:
+        if limite_segundos is not None and time.time() - inicio > limite_segundos:
+            print("  tempo esgotado, o restante fica para a próxima execução")
+            break
+        coletar_nascimento(con, cli, pid, cache=False)
+        feitos += 1
+        if feitos % 200 == 0:
+            con.commit()
+    con.commit()
+    return feitos
+
+
+def coletar_nascimento(con, cli: Cliente, espn_player_id: str, cache: bool = True) -> str | None:
     """Consulta a data de nascimento de um jogador na ESPN (usado só quando o nome não basta
     para achar o jogador no Transfermarkt). Formato da ESPN: M/D/AAAA."""
     url = f"https://site.web.api.espn.com/apis/common/v3/sports/soccer/athletes/{espn_player_id}"
     try:
-        a = cli.json(url).get("athlete", {})
+        a = cli.json(url, cache=cache).get("athlete", {})
     except Exception:
         a = {}
     nasc = None

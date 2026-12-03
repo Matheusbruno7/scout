@@ -16,6 +16,7 @@
   --border: rgba(11,11,11,0.10);
   --series-1: #257de0;
   --series-1-soft: #cce3fd;
+  --series-2: #f47230;
   --muted-mark: #c2c2c2;
   --good-text: #006c10;
   --warn: #f2a600;
@@ -33,6 +34,7 @@
     --border: rgba(255,255,255,0.10);
     --series-1: #338ced;
     --series-1-soft: #1757ac;
+    --series-2: #e76624;
     --muted-mark: #555555;
     --good-text: #53c556;
     --warn: #d28e05;
@@ -120,6 +122,15 @@ dialog::backdrop { background: rgba(0,0,0,0.35); }
 footer { color: var(--text-secondary); font-size: 12.5px; margin-top: 24px; }
 footer p { margin: 6px 0; }
 .vazio { padding: 40px 0; text-align: center; color: var(--text-secondary); }
+.aviso { margin-top: 16px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--warn);
+  background: var(--surface-1); font-size: 13.5px; }
+.aviso b { font-weight: 650; }
+.legenda { display: flex; gap: 16px; font-size: 12.5px; color: var(--text-secondary); margin-bottom: 6px; }
+.legenda span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+  margin-right: 6px; vertical-align: -1px; background: var(--cor); }
+.dupla { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; }
+@media (max-width: 860px) { .dupla { grid-template-columns: 1fr; } }
+.dupla .card { margin-top: 16px; }
 </style>
 </head>
 <body class="viz-root">
@@ -129,6 +140,9 @@ footer p { margin: 6px 0; }
     <p id="cabecalho">Carregando…</p>
   </header>
 
+  <div class="aviso" id="aviso" hidden></div>
+
+  <div id="area-ranking">
   <div class="tiles" id="tiles"></div>
 
   <div class="filtros" role="group" aria-label="Filtros">
@@ -149,9 +163,8 @@ footer p { margin: 6px 0; }
   </div>
 
   <section class="card">
-    <h2>Desempenho projetado na Série A × valor de mercado</h2>
-    <p class="sub">Cada ponto é um jogador da Série B. Quanto mais alto, melhor renderia na A; quanto mais à esquerda, mais barato.
-      Azul = projeta desempenho de titular mediano da A ou melhor. Clique num ponto para ver a ficha.</p>
+    <h2 id="titulo-dispersao">Desempenho projetado na Série A × valor de mercado</h2>
+    <p class="sub" id="sub-dispersao"></p>
     <div id="dispersao"></div>
     <p class="nota" id="nota-dispersao"></p>
   </section>
@@ -162,8 +175,23 @@ footer p { margin: 6px 0; }
     <div class="tabela-scroll"><table id="tabela"><thead></thead><tbody></tbody></table></div>
     <button class="mais" id="mais" hidden>Mostrar mais</button>
   </section>
+  </div>
 
-  <section class="card">
+  <div class="dupla">
+    <section class="card">
+      <h2>Situação da base</h2>
+      <p class="sub">Jogos analisados / jogos encerrados, e elencos do Transfermarkt baixados (de 20 por série). Em cinza: coleta em andamento.</p>
+      <div class="tabela-scroll"><table id="situacao"></table></div>
+    </section>
+    <section class="card">
+      <h2>Força dos clubes (Elo)</h2>
+      <p class="sub" id="sub-elo">Calculado só com resultados. Séries A e B na mesma escala: quanto mais à direita, mais forte.</p>
+      <div class="legenda"><span style="--cor: var(--series-1)">Série A</span><span style="--cor: var(--series-2)">Série B</span></div>
+      <div id="elo"></div>
+    </section>
+  </div>
+
+  <section class="card" id="card-fatores">
     <h2>Fator de liga: quanto a produção na B vale na A</h2>
     <p class="sub">Calculado com jogadores que subiram da B para a A e caíram da A para a B de um ano para o outro.
       1,00 = rende igual; 0,80 = rende 80% do que rendia na B. O traço é a margem de incerteza (80%).</p>
@@ -203,6 +231,7 @@ function h(tag, props = {}, ...filhos) {
   return e;
 }
 
+let SEM_VALORES = false;
 let DADOS, linhasFiltradas = [], ordem = {col: "cb", desc: true}, limite = 50, grupoSel = "";
 
 // ---------------- tooltip ----------------
@@ -234,8 +263,32 @@ async function carregar() {
 
 carregar().then(d => {
   DADOS = d;
+  desenharSituacao();
+  desenharElo();
+  const quando0 = new Date(d.atualizado);
   const temps = Object.keys(d.temporadas).sort().reverse();
-  if (!temps.length) { $("#cabecalho").textContent = "O robô ainda não gerou o ranking. Volte depois da primeira execução."; return; }
+  if (!temps.length) {
+    $("#area-ranking").hidden = true;
+    $("#card-fatores").hidden = true;
+    $("#cabecalho").textContent = `Atualizado em ${quando0.toLocaleDateString("pt-BR")}. O ranking aparece quando houver jogos das Séries A e B da mesma temporada.`;
+    return;
+  }
+  SEM_VALORES = !Object.values(d.temporadas).flat().some(j => j.valor != null);
+  const avisos = [];
+  if (!d.fator_pronto) {
+    avisos.push(h("p", {style: "margin:0 0 4px"}, h("b", {textContent: "Números provisórios. "}),
+      "O fator de conversão B → A ainda não foi calculado: ele precisa de pelo menos duas temporadas seguidas na base. " +
+      "Até lá, a produção na Série B é comparada com a A sem desconto, o que deixa os jogadores da B melhores do que são."));
+    $("#card-fatores").hidden = true;
+  }
+  if (SEM_VALORES) {
+    avisos.push(h("p", {style: "margin:0"}, h("b", {textContent: "Sem valores de mercado. "}),
+      "O Transfermarkt não liberou o acesso a partir dos servidores do GitHub, então valor, contrato e custo-benefício " +
+      "ficam em branco. O ranking abaixo está ordenado pelo desempenho projetado."));
+    ordem = {col: "pct", desc: true};
+    $("#f-valor").disabled = true;
+  }
+  if (avisos.length) { $("#aviso").hidden = false; $("#aviso").replaceChildren(...avisos); }
   $("#f-temp").replaceChildren(...temps.map(t => h("option", {value: t, textContent: t})));
   const chips = [["", "Todas"], ...Object.entries(d.grupos)];
   $("#f-pos").replaceChildren(...chips.map(([k, nome]) => {
@@ -285,37 +338,59 @@ function desenharTiles() {
   $("#tiles").replaceChildren(
     tile("Jogadores avaliados", fmtInt(L.length), `Série B ${$("#f-temp").value}, com os filtros atuais`),
     tile("Com perfil de Série A", fmtInt(perfil.length), L.length ? `${Math.round(perfil.length / L.length * 100)}% dos avaliados` : ""),
-    tile("Perfil A custando até € 1 mi", fmtInt(baratos.length), "valor de mercado no Transfermarkt"),
-    tile("Melhor custo-benefício", melhor ? melhor.nome : "–", melhor ? `${melhor.clube} · ${valorTxt(melhor.valor)}` : ""));
+    SEM_VALORES
+      ? tile("Jovens com perfil de Série A", fmtInt(perfil.filter(j => j.idade != null && j.idade <= 23).length), "até 23 anos")
+      : tile("Perfil A custando até € 1 mi", fmtInt(baratos.length), "valor de mercado no Transfermarkt"),
+    SEM_VALORES
+      ? (() => { const top = [...perfil].sort((a, b) => b.pct - a.pct)[0];
+          return tile("Melhor desempenho projetado", top ? top.nome : "–", top ? `${top.clube} · ${fmtInt(top.pct)} vs titulares A` : ""); })()
+      : tile("Melhor custo-benefício", melhor ? melhor.nome : "–", melhor ? `${melhor.clube} · ${valorTxt(melhor.valor)}` : ""));
 }
 
 // ---------------- dispersão ----------------
 function desenharDispersao() {
   const caixa = $("#dispersao");
-  const com = linhasFiltradas.filter(j => j.valor != null && j.pct != null);
+  // sem valores de mercado, o eixo horizontal passa a ser a idade
+  const porIdade = SEM_VALORES;
+  const xv = j => porIdade ? j.idade : j.valor;
+  $("#titulo-dispersao").textContent = porIdade ? "Desempenho projetado na Série A × idade" : "Desempenho projetado na Série A × valor de mercado";
+  $("#sub-dispersao").textContent = porIdade
+    ? "Cada ponto é um jogador da Série B. Quanto mais alto, melhor renderia na A; quanto mais à esquerda, mais jovem. Azul = projeta desempenho de titular mediano da A ou melhor. Clique num ponto para ver a ficha."
+    : "Cada ponto é um jogador da Série B. Quanto mais alto, melhor renderia na A; quanto mais à esquerda, mais barato. Azul = projeta desempenho de titular mediano da A ou melhor. Clique num ponto para ver a ficha.";
+  const com = linhasFiltradas.filter(j => xv(j) != null && j.pct != null);
   const sem = linhasFiltradas.length - com.length;
-  $("#nota-dispersao").textContent = sem ? `${sem} jogador(es) sem valor de mercado não aparecem no gráfico, só na tabela.` : "";
+  $("#nota-dispersao").textContent = sem ? `${sem} jogador(es) sem ${porIdade ? "idade conhecida" : "valor de mercado"} não aparecem no gráfico, só na tabela.` : "";
   if (!com.length) { caixa.replaceChildren(h("div", {className: "vazio", textContent: "Nenhum jogador com esses filtros."})); return; }
   const W = Math.max(caixa.clientWidth, 320), H = 360, m = {t: 12, r: 16, b: 40, l: 44};
   const svg = el("svg", {width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img",
-    "aria-label": "Gráfico de dispersão: valor de mercado no eixo horizontal, percentil projetado no vertical"});
-  const vals = com.map(j => Math.max(j.valor, 0.025));
-  const xmin = Math.log10(Math.min(...vals) * 0.8), xmax = Math.log10(Math.max(...vals) * 1.25);
-  const X = v => m.l + (Math.log10(Math.max(v, 0.025)) - xmin) / (xmax - xmin || 1) * (W - m.l - m.r);
+    "aria-label": `Gráfico de dispersão: ${porIdade ? "idade" : "valor de mercado"} no eixo horizontal, percentil projetado no vertical`});
+  let X, ticks, rotulo, eixo;
+  if (porIdade) {
+    const idades = com.map(xv), lo = Math.min(16, ...idades), hi = Math.max(38, ...idades);
+    X = v => m.l + (v - lo) / (hi - lo) * (W - m.l - m.r);
+    ticks = []; for (let a = Math.ceil(lo / 2) * 2; a <= hi; a += 2) ticks.push(a);
+    rotulo = t => `${t}`; eixo = "Idade (anos)";
+  } else {
+    const vals = com.map(j => Math.max(j.valor, 0.025));
+    const xmin = Math.log10(Math.min(...vals) * 0.8), xmax = Math.log10(Math.max(...vals) * 1.25);
+    X = v => m.l + (Math.log10(Math.max(v, 0.025)) - xmin) / (xmax - xmin || 1) * (W - m.l - m.r);
+    ticks = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20].filter(t => Math.log10(t) >= xmin && Math.log10(t) <= xmax);
+    rotulo = t => t < 1 ? `${t * 1000} mil` : `${t} mi`; eixo = "Valor de mercado (€, escala logarítmica)";
+  }
   const Y = p => m.t + (1 - p / 100) * (H - m.t - m.b);
   for (const p of [0, 25, 50, 75, 100]) {
     el("line", {x1: m.l, x2: W - m.r, y1: Y(p), y2: Y(p), class: p === 0 ? "axis-line" : "grid-line"}, svg);
     el("text", {x: m.l - 8, y: Y(p) + 4, "text-anchor": "end"}, svg).textContent = p;
   }
-  const ticks = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20].filter(t => Math.log10(t) >= xmin && Math.log10(t) <= xmax);
-  for (const t of ticks) el("text", {x: X(t), y: H - m.b + 16, "text-anchor": "middle"}, svg).textContent = t < 1 ? `${t * 1000} mil` : `${t} mi`;
-  el("text", {x: (W + m.l) / 2, y: H - 6, "text-anchor": "middle"}, svg).textContent = "Valor de mercado (€, escala logarítmica)";
+  for (const t of ticks) el("text", {x: X(t), y: H - m.b + 16, "text-anchor": "middle"}, svg).textContent = rotulo(t);
+  el("text", {x: (W + m.l) / 2, y: H - 6, "text-anchor": "middle"}, svg).textContent = eixo;
   el("text", {x: 12, y: (H - m.b) / 2, transform: `rotate(-90 12 ${(H - m.b) / 2})`, "text-anchor": "middle"}, svg).textContent = "% vs titulares da A";
   el("line", {x1: m.l, x2: W - m.r, y1: Y(50), y2: Y(50), class: "ref-line"}, svg);
   el("text", {x: W - m.r, y: Y(50) - 6, "text-anchor": "end"}, svg).textContent = "titular mediano da Série A";
   // pontos sem perfil primeiro (ficam por baixo)
   for (const j of [...com].sort((a, b) => a.perfilA - b.perfilA)) {
-    const c = el("circle", {cx: X(j.valor), cy: Y(j.pct), r: 5.5, class: "dot",
+    const jit = porIdade ? ((parseInt(j.espn, 10) || 0) % 7 - 3) * 1.2 : 0;  // espalha quem tem a mesma idade
+    const c = el("circle", {cx: X(xv(j)) + jit, cy: Y(j.pct), r: 5.5, class: "dot",
       fill: j.perfilA ? "var(--series-1)" : "var(--muted-mark)", tabindex: 0,
       "aria-label": `${j.nome}, ${j.clube}: ${fmtInt(j.pct)}, ${valorTxt(j.valor)}`}, svg);
     c.addEventListener("mousemove", ev => mostrarTip(ev, linhasTip(j)));
@@ -461,7 +536,60 @@ function desenharFatores() {
   if (saldo) caixa.append(h("p", {className: "nota", textContent:
     `${saldo.descricao}: ${saldo.fator >= 0 ? "+" : ""}${fmt2(saldo.fator)} gol/90 ao passar da B para a A (faixa ${fmt2(saldo.p10)} a ${fmt2(saldo.p90)}).`}));
 }
-addEventListener("resize", () => { if (DADOS) desenharDispersao(); });
+// ---------------- situação da base ----------------
+function desenharSituacao() {
+  const S = DADOS.situacao || [];
+  const tab = $("#situacao");
+  if (!S.length) { tab.replaceChildren(h("tbody", {}, h("tr", {}, h("td", {className: "vazio", textContent: "Nenhum jogo coletado ainda."})))); return; }
+  const anos = [...new Set(S.map(s => s.temporada))].sort();
+  const cel = (s) => {
+    if (!s) return h("td", {className: "num", textContent: "–"});
+    const td = h("td", {className: "num", textContent: `${fmtInt(s.detalhados)}/${fmtInt(s.jogos)}`,
+      title: s.detalhados === s.jogos ? "completo" : "coleta em andamento"});
+    if (s.detalhados !== s.jogos) td.style.color = "var(--text-secondary)";
+    return td;
+  };
+  const el2 = (s) => h("td", {className: "num", textContent: s ? fmtInt(s.elencos) : "–"});
+  tab.replaceChildren(
+    h("thead", {}, h("tr", {}, ...["Temporada", "Jogos A", "Jogos B", "Elencos A", "Elencos B"].map((t, i) => h("th", {className: i ? "num" : "", textContent: t, scope: "col"})))),
+    h("tbody", {}, ...anos.reverse().map(a => {
+      const A = S.find(s => s.temporada === a && s.liga === "A"), B = S.find(s => s.temporada === a && s.liga === "B");
+      return h("tr", {style: "cursor:default"}, h("td", {textContent: a}), cel(A), cel(B), el2(A), el2(B));
+    })));
+}
+
+// ---------------- Elo dos clubes (gráfico de pontos) ----------------
+function desenharElo() {
+  const E = DADOS.elo || [];
+  const caixa = $("#elo");
+  if (!E.length) { caixa.replaceChildren(h("div", {className: "vazio", textContent: "Sem jogos ainda."})); return; }
+  $("#sub-elo").textContent = `Temporada ${E[0].temporada}. Calculado só com resultados; Séries A e B na mesma escala: quanto mais à direita, mais forte.`;
+  const W = 600, linha = 20, m = {l: 170, r: 50, t: 4, b: 26};
+  const H = E.length * linha + m.t + m.b;
+  const vals = E.map(e => e.elo);
+  const lo = Math.floor((Math.min(...vals) - 20) / 50) * 50, hi = Math.ceil((Math.max(...vals) + 20) / 50) * 50;
+  const X = v => m.l + (v - lo) / (hi - lo) * (W - m.l - m.r);
+  const svg = el("svg", {width: "100%", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Rating Elo dos clubes"});
+  for (let v = lo; v <= hi; v += 50) {
+    el("line", {x1: X(v), x2: X(v), y1: m.t, y2: H - m.b, class: "grid-line"}, svg);
+    if ((v - lo) % 100 === 0) el("text", {x: X(v), y: H - 8, "text-anchor": "middle"}, svg).textContent = v;
+  }
+  E.forEach((e, i) => {
+    const y = m.t + i * linha + linha / 2;
+    el("text", {x: m.l - 10, y: y + 4, "text-anchor": "end"}, svg).textContent = e.clube || "?";
+    el("line", {x1: X(lo), x2: X(e.elo), y1: y, y2: y, class: "grid-line"}, svg);
+    el("circle", {cx: X(e.elo), cy: y, r: 5.5, fill: e.liga === "A" ? "var(--series-1)" : "var(--series-2)",
+      stroke: "var(--surface-1)", "stroke-width": 2}, svg);
+    el("text", {x: X(e.elo) + 10, y: y + 4}, svg).textContent = Math.round(e.elo);
+    const alvo = el("rect", {x: 0, y: y - linha / 2, width: W, height: linha, fill: "transparent"}, svg);
+    alvo.addEventListener("mousemove", ev => mostrarTip(ev, [h("b", {textContent: e.clube}),
+      h("div", {textContent: `Série ${e.liga} · Elo ${Math.round(e.elo)} · ${i + 1}º de ${E.length}`})]));
+    alvo.addEventListener("mouseleave", esconderTip);
+  });
+  caixa.replaceChildren(svg);
+}
+
+addEventListener("resize", () => { if (DADOS && DADOS.temporadas && Object.keys(DADOS.temporadas).length) desenharDispersao(); });
 </script>
 </body>
 </html>

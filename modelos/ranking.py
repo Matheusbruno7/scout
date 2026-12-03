@@ -121,7 +121,8 @@ def gerar_ranking(df: pd.DataFrame, fatores: pd.DataFrame, sorteios: dict,
     r = r.merge(elo[["espn_team_id", "temporada", "elo"]], on=["espn_team_id", "temporada"], how="left")
 
     # custo
-    r["valor_mi_eur"] = (r["valor_eur"] / 1e6).round(2)
+    # pd.to_numeric: se o Transfermarkt não respondeu, a coluna vem vazia (sem tipo numérico)
+    r["valor_mi_eur"] = (pd.to_numeric(r["valor_eur"], errors="coerce") / 1e6).round(2)
     contrato = pd.to_datetime(r["contrato_ate"], errors="coerce")
     r["contrato_acabando"] = (contrato.notna() & (contrato <= hoje + pd.DateOffset(months=12))
                               & (contrato >= hoje - pd.DateOffset(months=1)))

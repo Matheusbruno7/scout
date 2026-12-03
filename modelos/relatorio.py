@@ -45,7 +45,8 @@ def _limpo(v):
     return None if pd.isna(v) else str(v)
 
 
-def gravar_json(ranking: pd.DataFrame, fatores: pd.DataFrame, resumo_base: dict):
+def gravar_json(ranking: pd.DataFrame, fatores: pd.DataFrame, resumo_base: dict,
+                situacao: list | None = None, elo: pd.DataFrame | None = None):
     """dados.json: tudo que a página (index.html) precisa, num arquivo só."""
     campos = {"nome": "nome", "clube": "clube", "grupo": "grupo", "posicao": "posicao",
               "idade": "idade", "jogos": "jogos", "minutos": "minutos", "gols": "gols",
@@ -64,7 +65,18 @@ def gravar_json(ranking: pd.DataFrame, fatores: pd.DataFrame, resumo_base: dict)
             item["val"] = {m: _limpo(r.get(m)) for m in mets}
             linhas.append(item)
         temporadas[str(int(temp))] = linhas
+    # força dos clubes na temporada mais recente de cada liga
+    elo_lista = []
+    if elo is not None and not elo.empty:
+        ult = elo["temporada"].max()
+        for r in elo[elo["temporada"] == ult].sort_values("elo", ascending=False).itertuples():
+            elo_lista.append({"clube": _limpo(getattr(r, "clube", None)), "liga": r.liga,
+                              "temporada": int(r.temporada), "elo": _limpo(r.elo)})
+    fator_pronto = (not fatores.empty) and bool((fatores["observacao"] == "").any())
     dados = {
+        "fator_pronto": fator_pronto,
+        "situacao": [{k: _limpo(v) for k, v in s.items()} for s in (situacao or [])],
+        "elo": elo_lista,
         "atualizado": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         "resumo": {k: _limpo(v) for k, v in resumo_base.items()},
         "min_minutos": MIN_MINUTOS,
@@ -78,9 +90,12 @@ def gravar_json(ranking: pd.DataFrame, fatores: pd.DataFrame, resumo_base: dict)
         json.dump(dados, f, ensure_ascii=False, separators=(",", ":"))
 
 
-def gravar(ranking: pd.DataFrame, fatores: pd.DataFrame, resumo_base: dict):
+def gravar(ranking: pd.DataFrame, fatores: pd.DataFrame, resumo_base: dict,
+           situacao: list | None = None, elo: pd.DataFrame | None = None):
     PASTA_RESULTADOS.mkdir(parents=True, exist_ok=True)
-    gravar_json(ranking, fatores, resumo_base)
+    gravar_json(ranking, fatores, resumo_base, situacao, elo)
+    if fatores.empty:
+        return
     fatores.to_csv(PASTA_RESULTADOS / "fatores_liga.csv", index=False, encoding="utf-8-sig")
 
     with open(PASTA_RESULTADOS / "fatores_liga.md", "w", encoding="utf-8") as f:

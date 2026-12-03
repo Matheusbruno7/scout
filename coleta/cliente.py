@@ -88,14 +88,17 @@ class Cliente:
                 if usar:
                     self._gravar_cache(url, r.text)
                 return r.text
-            if r.status_code == 403:
-                raise SiteBloqueou(f"{host} recusou o acesso (403) em {url}")
             if r.status_code in (429, 500, 502, 503, 504) and tentativa < tentativas:
                 print(f"    {host} respondeu {r.status_code}, aguardando {espera:.0f}s")
                 time.sleep(espera)
                 espera *= 2
                 continue
+            # 403 = recusado; 202/401/405 = desafio anti-robô; 429 persistente = limitado.
+            # Em todos esses casos o robô respeita o bloqueio e não insiste.
+            if r.status_code in (202, 401, 403, 405, 429):
+                raise SiteBloqueou(f"{host} recusou o acesso automatizado (HTTP {r.status_code})")
             r.raise_for_status()
+            raise RuntimeError(f"{host} respondeu HTTP {r.status_code} em {url}")
         raise RuntimeError(f"não foi possível baixar {url}")
 
     def json(self, url: str, validade_horas: float | None = None, cache: bool = True):

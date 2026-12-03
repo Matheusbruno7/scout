@@ -40,4 +40,5 @@ def calcular_elo(con) -> pd.DataFrame:
         fim_temporada[(p.visitante_id, p.temporada, p.liga)] = rating[p.visitante_id]
     return pd.DataFrame(
         [{"espn_team_id": t, "temporada": temp, "liga": liga, "elo": round(v, 1)}
-         for (t, temp, liga), v in fim_temporada.items()])
+         for (t, temp, liga), v in fim_temporada.items()],
+        columns=["espn_team_id", "temporada", "liga", "elo"])
