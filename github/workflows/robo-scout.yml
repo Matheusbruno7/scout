@@ -1,0 +1,111 @@
+name: Robô Scout
+
+on:
+  schedule:
+    - cron: "0 9 * * 1"
+  workflow_dispatch:
+    inputs:
+      temporadas:
+        description: "Temporadas (ex.: 2018-2026 ou 2025,2026). Vazio = todas"
+        required: false
+        default: ""
+      limite_minutos:
+        description: "Tempo máximo de coleta, em minutos"
+        required: false
+        default: "300"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: robo-scout
+  cancel-in-progress: false
+
+jobs:
+  rodar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar bibliotecas
+        run: pip install -r requirements.txt
+
+      - name: Recuperar o banco de dados da execução anterior
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dados
+          if gh release download base-de-dados --pattern scout.db.gz --dir dados; then
+            gunzip -f dados/scout.db.gz
+            echo "Banco recuperado: $(du -h dados/scout.db | cut -f1)"
+          else
+            echo "Primeira execução: começando um banco novo"
+          fi
+
+      - name: Rodar o robô (coleta + modelo)
+        env:
+          TEMPORADAS: ${{ inputs.temporadas }}
+          LIMITE: ${{ inputs.limite_minutos || '300' }}
+        run: |
+          if [ -n "$TEMPORADAS" ]; then
+            python rodar.py tudo --limite-minutos "$LIMITE" --temporadas "$TEMPORADAS"
+          else
+            python rodar.py tudo --limite-minutos "$LIMITE"
+          fi
+
+      - name: Guardar o banco de dados (Release "base-de-dados")
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f dados/scout.db ]; then echo "sem banco para guardar"; exit 0; fi
+          gzip -kf dados/scout.db
+          if ! gh release view base-de-dados > /dev/null 2>&1; then
+            gh release create base-de-dados --title "Base de dados do robô" \
+              --notes "Banco SQLite atualizado automaticamente pelo Robô Scout. Não apague." --latest=false
+          fi
+          gh release upload base-de-dados dados/scout.db.gz --clobber
+
+      - name: Publicar resultados no repositório
+        run: |
+          git config user.name "robo-scout"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add resultados
+          if git diff --cached --quiet; then
+            echo "Nada novo nos resultados"
+          else
+            git commit -m "Ranking atualizado em $(date -u +%d/%m/%Y)"
+            git push
+          fi
+
+      - name: Montar a página
+        run: |
+          mkdir -p _site
+          cp painel/index.html _site/index.html
+          cp -r resultados _site/resultados
+
+      - name: Preparar a página para o GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  pagina:
+    needs: rodar
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publicar.outputs.page_url }}
+    steps:
+      - name: Publicar a página
+        id: publicar
+        uses: actions/deploy-pages@v4
