@@ -1,8 +1,10 @@
 name: Robô Scout
 
 on:
+  # Toda segunda-feira às 06:00 de Brasília (09:00 UTC)
   schedule:
     - cron: "0 9 * * 1"
+  # Botão "Run workflow" na aba Actions
   workflow_dispatch:
     inputs:
       temporadas:
@@ -15,8 +17,8 @@ on:
         default: "300"
 
 permissions:
-  contents: write
-  pages: write
+  contents: write   # para guardar o banco (Release) e publicar resultados/
+  pages: write      # para publicar a página
   id-token: write
 
 concurrency:
@@ -54,6 +56,7 @@ jobs:
 
       - name: Rodar o robô (coleta + modelo)
         env:
+          PYTHONUNBUFFERED: "1"   # mostra o andamento ao vivo no log
           TEMPORADAS: ${{ inputs.temporadas }}
           LIMITE: ${{ inputs.limite_minutos || '300' }}
         run: |
@@ -62,6 +65,12 @@ jobs:
           else
             python rodar.py tudo --limite-minutos "$LIMITE"
           fi
+
+      - name: Gerar a página com o que já existe (se a etapa anterior falhou)
+        if: failure()
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: python rodar.py modelar || echo "modelo não rodou"
 
       - name: Guardar o banco de dados (Release "base-de-dados")
         if: always()
@@ -77,7 +86,9 @@ jobs:
           gh release upload base-de-dados dados/scout.db.gz --clobber
 
       - name: Publicar resultados no repositório
+        if: always()
         run: |
+          mkdir -p resultados
           git config user.name "robo-scout"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add resultados
@@ -89,18 +100,21 @@ jobs:
           fi
 
       - name: Montar a página
+        if: always()
         run: |
-          mkdir -p _site
+          mkdir -p _site resultados
           cp painel/index.html _site/index.html
           cp -r resultados _site/resultados
 
       - name: Preparar a página para o GitHub Pages
+        if: always()
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
 
   pagina:
     needs: rodar
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
